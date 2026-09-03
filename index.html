@@ -274,6 +274,7 @@
     let reservasNube = [];
     const inputFecha = document.getElementById('txtFecha');
     const btnAnt = document.getElementById('btnAnt');
+    const lblSyncStatus = document.getElementById('lblSyncStatus');
 
     function obtenerFechaLocalISO(d = new Date()) {
         const year = d.getFullYear();
@@ -284,7 +285,7 @@
 
     const fechaHoyISO = obtenerFechaLocalISO();
     inputFecha.value = fechaHoyISO;
-    inputFecha.min = fechaHoyISO; // Bloqueo en el calendario nativo
+    inputFecha.min = fechaHoyISO;
 
     function verificarBotonAnterior() {
         const fechaActual = inputFecha.value;
@@ -377,11 +378,7 @@
         const fechaResult = obtenerFechaLocalISO(f);
         const hoy = obtenerFechaLocalISO();
         
-        if (fechaResult < hoy) {
-            inputFecha.value = hoy;
-        } else {
-            inputFecha.value = fechaResult;
-        }
+        inputFecha.value = (fechaResult < hoy) ? hoy : fechaResult;
         verificarBotonAnterior();
         renderizarTablasMultiCancha();
     }
@@ -401,7 +398,24 @@
         renderizarTablasMultiCancha();
     }
 
+    function cargarCacheLocal() {
+        const cacheGuardado = localStorage.getItem('reservas_canchas_cache');
+        if (cacheGuardado) {
+            try {
+                reservasNube = JSON.parse(cacheGuardado);
+                renderizarTablasMultiCancha();
+                lblSyncStatus.textContent = "⚡ Datos locales (sincronizando...)";
+            } catch (e) {
+                console.error("Error al leer caché local:", e);
+            }
+        }
+    }
+
+    let consultando = false;
     async function consultarDisponibilidadNube() {
+        if (consultando) return;
+        consultando = true;
+
         try {
             const resp = await fetch(`${API_URL}?_nocache=${Date.now()}`, { 
                 method: "GET", 
@@ -422,10 +436,20 @@
                     Estado: (r.Estado || "Confirmada").replace(/^'/, "").trim()
                 }));
 
+                localStorage.setItem('reservas_canchas_cache', JSON.stringify(reservasNube));
+
                 renderizarTablasMultiCancha();
+                lblSyncStatus.textContent = "🟢 En vivo (" + new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) + ")";
             }
         } catch (e) {
-            console.error("Error al sincronizar con la nube:", e);
+            console.error("Error al sincronizar:", e);
+            if (reservasNube.length > 0) {
+                lblSyncStatus.textContent = "🟡 Modo offline (mostrando caché)";
+            } else {
+                lblSyncStatus.textContent = "🔴 Error de conexión";
+            }
+        } finally {
+            consultando = false;
         }
     }
 
@@ -481,8 +505,9 @@
     }
 
     verificarBotonAnterior();
+    cargarCacheLocal();
     consultarDisponibilidadNube();
-    setInterval(consultarDisponibilidadNube, 3000);
+    setInterval(consultarDisponibilidadNube, 25000);
 </script>
 
 </body>
